@@ -864,6 +864,31 @@ export default function App() {
     }
   };
 
+  const handleDeleteActivationCode = async (code: string) => {
+    if (!creatorToken) return;
+    setIsCreatorBusy(true);
+    try {
+      const res = await fetch('/api/creator/delete-code', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-creator-token': creatorToken,
+        },
+        body: JSON.stringify({ code }),
+      });
+      if (res.ok) {
+        await loadCreatorDashboard(creatorToken);
+        showToast('Código eliminado correctamente.');
+      } else {
+        showToast('No se pudo eliminar el código.', 'error');
+      }
+    } catch {
+      showToast('Error al eliminar el código.', 'error');
+    } finally {
+      setIsCreatorBusy(false);
+    }
+  };
+
   const handleCreatorLogout = () => {
     setCreatorToken('');
     setIsCreator(false);
@@ -2700,6 +2725,18 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+                  {/* Master Codes Card */}
+                  <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 text-xs space-y-1.5 mb-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-purple-800 dark:text-purple-200">PIN Creador (Admin):</span>
+                      <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">182449</code>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-purple-800 dark:text-purple-200">Pase PayPal / Pro (Desbloqueo):</span>
+                      <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">AURA27</code>
+                    </div>
+                  </div>
+
                   <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
                     {creatorDashboard?.activationCodes.length ? (
                       creatorDashboard.activationCodes.map((c) => (
@@ -2713,21 +2750,31 @@ export default function App() {
                               {c.multiUse ? t.creatorModal.multiUseLabel : c.usedBy ? t.creatorModal.usedLabel : t.creatorModal.availableLabel}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(c.code);
-                              showToast(`${t.toasts.copiedPrefix}${c.code}`);
-                            }}
-                            className="p-1 text-slate-500 hover:text-purple-500"
-                            title="Copy"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(c.code);
+                                showToast(`${t.toasts.copiedPrefix}${c.code}`);
+                              }}
+                              className="p-1 text-slate-500 hover:text-purple-500"
+                              title="Copy"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteActivationCode(c.code)}
+                              className="p-1 text-red-500 hover:text-red-700"
+                              title="Delete code"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))
                     ) : (
-                      <p className="text-xs text-slate-500 py-2">{t.creatorModal.noCodes}</p>
+                      <p className="text-xs text-slate-500 py-1">No hay códigos personalizados adicionales (los códigos principales 182449 y AURA27 están activos permanentemente).</p>
                     )}
                   </div>
                 </div>

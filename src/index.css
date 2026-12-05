@@ -11,6 +11,12 @@
   font-family: 'Philosopher', 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
+.font-aesthetic {
+  font-family: 'Cormorant Garamond', 'Philosopher', serif;
+  letter-spacing: 0.015em;
+  line-height: 1.8;
+}
+
 .font-interpretation {
   font-family: 'Raleway', 'Plus Jakarta Sans', system-ui, sans-serif;
   letter-spacing: 0.01em;

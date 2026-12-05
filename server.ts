@@ -849,6 +849,10 @@ async function startServer() {
     }
     return res.json({
       success: true,
+      masterCodes: {
+        creatorPin: CREATOR_PIN_VALUE || "182449",
+        paypalUnlock: PAYPAL_UNLOCK_CODE || "AURA27",
+      },
       activationCodes: proStore.activationCodes.slice(0, 50),
       paymentClaims: proStore.paymentClaims.slice(0, 50),
       stats: {
@@ -876,6 +880,20 @@ async function startServer() {
     }
     saveProStore(proStore);
     return res.json({ success: true, record });
+  });
+
+  app.post("/api/creator/delete-code", (req, res) => {
+    if (!isCreatorAuthenticated(req)) {
+      return res.status(401).json({ success: false, error: "Sesión de creador no autorizada." });
+    }
+    const codeToDelete = typeof req.body?.code === "string" ? req.body.code.trim().toUpperCase() : "";
+    const index = proStore.activationCodes.findIndex((c) => c.code.toUpperCase() === codeToDelete);
+    if (index === -1) {
+      return res.status(404).json({ success: false, error: "Código no encontrado." });
+    }
+    proStore.activationCodes.splice(index, 1);
+    saveProStore(proStore);
+    return res.json({ success: true });
   });
 
   app.post("/api/creator/revoke-claim", (req, res) => {

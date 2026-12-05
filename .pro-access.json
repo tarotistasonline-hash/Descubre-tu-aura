@@ -1,33 +1,7 @@
 {
   "freeScansByVisitor": {},
   "unlockedVisitors": {},
-  "activationCodes": [
-    {
-      "code": "AURA-50DD-4D83",
-      "createdAt": "2026-12-05T19:15:32.763Z",
-      "multiUse": true
-    },
-    {
-      "code": "AURA-4FED-57C7",
-      "createdAt": "2026-12-05T19:15:29.836Z",
-      "multiUse": true
-    },
-    {
-      "code": "AURA-AB0F-5B40",
-      "createdAt": "2026-12-05T19:13:38.294Z",
-      "multiUse": true
-    },
-    {
-      "code": "AURA-FA85-9295",
-      "createdAt": "2026-12-05T19:13:26.078Z",
-      "multiUse": false
-    },
-    {
-      "code": "AURA-44A7-4680",
-      "createdAt": "2026-12-05T19:13:12.182Z",
-      "multiUse": true
-    }
-  ],
+  "activationCodes": [],
   "paymentClaims": [],
   "creatorPinHash": "998157d302098338da2260624a048f65:73109fbdf6a75cf2d70495ba4231ef7e2f2a1cf028a1b614aca8d651c4e35bbc7205b36c726550a91b9ef3db04a586045e0e105ef8d41def551343113556a6ad",
   "creatorSessions": []
