@@ -9,7 +9,7 @@ import {
   Shield, Sun, Moon, Volume2, CheckCircle, Trash2,
   Compass, Square, Download, FileText, Coffee, Users, ExternalLink, AlertCircle, X,
   Lock, Unlock, KeyRound, Copy, Plus, Ban, Award, Globe,
-  Share2, Music, ChevronDown, ChevronUp, Heart, Eye, ShieldCheck, Waves, RotateCcw,
+  Share2, Music, ChevronDown, ChevronUp, Eye, RotateCcw,
   Sparkles, Sliders, Activity
 } from 'lucide-react';
 import {
@@ -181,7 +181,6 @@ export default function App() {
   const [selectedPresetId, setSelectedPresetId] = useState<string>(SAMPLE_PRESETS[0].id);
 
   // Analysis state
-  const [intention, setIntention] = useState<'calm' | 'love' | 'clarity' | 'protection' | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [currentResult, setCurrentResult] = useState<AuraResult | null>(null);
@@ -1115,7 +1114,6 @@ export default function App() {
       if (resetFields) {
         setTargetType('persona');
         setSubjectName('');
-        setIntention(null);
         setInputMode('preset');
         setSelectedImage(SAMPLE_PRESETS[0].url);
         setSelectedPresetId(SAMPLE_PRESETS[0].id);
@@ -1202,8 +1200,6 @@ export default function App() {
           ? t.results.typeAnimal
           : t.results.typeRelic;
 
-      const intentionText = intention ? t.scanner.intentions[intention] : '';
-
       const response = await fetch('/api/analyze-aura', {
         method: 'POST',
         headers: {
@@ -1216,7 +1212,6 @@ export default function App() {
           visitorId,
           lang,
           subjectName: subjectName.trim() || defaultName,
-          intention: intentionText,
         }),
       });
 
@@ -1250,7 +1245,6 @@ export default function App() {
           targetType,
           subjectName: subjectName.trim() || defaultName,
           imageUrl: selectedImage,
-          ...(intentionText ? { intention: intentionText } : {}),
           ...resultData.data,
         };
 
@@ -1868,39 +1862,6 @@ export default function App() {
                       placeholder={t.scanner.namePlaceholder}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-purple-500"
                     />
-                  </div>
-
-                  <div className="pt-1 space-y-2">
-                    <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {t.scanner.intentionLabel}
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(
-                        [
-                          { key: 'calm', label: t.scanner.intentions.calm, Icon: Waves },
-                          { key: 'love', label: t.scanner.intentions.love, Icon: Heart },
-                          { key: 'clarity', label: t.scanner.intentions.clarity, Icon: Eye },
-                          { key: 'protection', label: t.scanner.intentions.protection, Icon: ShieldCheck },
-                        ] as const
-                      ).map(({ key, label, Icon }) => {
-                        const active = intention === key;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => setIntention((prev) => (prev === key ? null : key))}
-                            className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                              active
-                                ? 'border-purple-500 bg-purple-50 dark:bg-purple-950/45 text-purple-800 dark:text-purple-200 ring-2 ring-purple-500/20'
-                                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5 shrink-0 text-purple-500 dark:text-purple-400" />
-                            <span>{label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 </div>
 
