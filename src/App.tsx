@@ -9,7 +9,8 @@ import {
   Shield, Sun, Moon, Volume2, CheckCircle, Trash2,
   Compass, Square, Download, FileText, Coffee, Users, ExternalLink, AlertCircle, X,
   Lock, Unlock, KeyRound, Copy, Plus, Ban, Award, Globe,
-  Share2, Music, ChevronDown, ChevronUp, Heart, Eye, ShieldCheck, Waves, RotateCcw
+  Share2, Music, ChevronDown, ChevronUp, Heart, Eye, ShieldCheck, Waves, RotateCcw,
+  Sparkles, Sliders, Activity
 } from 'lucide-react';
 import {
   BrandPrismEmblem,
@@ -21,6 +22,32 @@ import {
 import { generateAuraResonanceWav, AuraAmbientPlayer } from './utils/audioExport';
 import { generateShareableAuraCardBlob } from './utils/shareCard';
 import { TRANSLATIONS, LANGUAGE_OPTIONS, type AppLang } from './i18n/translations';
+
+const FLAG_BY_COUNTRY: Record<string, string> = {
+  Argentina: '🇦🇷',
+  España: '🇪🇸',
+  México: '🇲🇽',
+  'Estados Unidos': '🇺🇸',
+  Colombia: '🇨🇴',
+  Chile: '🇨🇱',
+  Uruguay: '🇺🇾',
+  Perú: '🇵🇪',
+  Brasil: '🇧🇷',
+  Francia: '🇫🇷',
+  Italia: '🇮🇹',
+  Alemania: '🇩🇪',
+  'Reino Unido': '🇬🇧',
+  Venezuela: '🇻🇪',
+  Ecuador: '🇪🇨',
+  Bolivia: '🇧🇴',
+  Paraguay: '🇵🇾',
+  Canadá: '🇨🇦',
+  Internacional: '🌐',
+};
+
+const getCountryFlag = (name: string): string => {
+  return FLAG_BY_COUNTRY[name] || '🌐';
+};
 
 interface AuraLayer {
   name: string;
@@ -220,7 +247,9 @@ export default function App() {
   const [creatorPinInput, setCreatorPinInput] = useState('');
   const [creatorError, setCreatorError] = useState<string | null>(null);
   const [isCreatorBusy, setIsCreatorBusy] = useState(false);
+  const [creatorSubTab, setCreatorSubTab] = useState<'visits' | 'consultations' | 'codes'>('visits');
   const [creatorDashboard, setCreatorDashboard] = useState<{
+    masterCodes?: { creatorPin: string; paypalUnlock: string };
     activationCodes: Array<{ code: string; createdAt: string; multiUse: boolean; usedBy?: string; usedAt?: string }>;
     paymentClaims: Array<{
       id: string;
@@ -231,8 +260,39 @@ export default function App() {
       createdAt: string;
       status: 'active' | 'revoked';
     }>;
+    visitorStats?: {
+      totalVisits: number;
+      uniqueVisitors?: number;
+      countriesCount: Record<string, number>;
+      consultationsLog: Array<{
+        id: string;
+        timestamp: string;
+        subjectName: string;
+        targetType: string;
+        primaryColor: string;
+        vibrationLevel: string;
+        country: string;
+        lang: string;
+      }>;
+      recentVisits?: Array<{
+        id: string;
+        timestamp: string;
+        country: string;
+        isNewVisitor: boolean;
+      }>;
+    };
     stats: { unlockedCount: number; totalClaims: number };
   } | null>(null);
+
+  const [excludeCreatorVisits, setExcludeCreatorVisits] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('auravision_exclude_creator_visit') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [showCalibrateModal, setShowCalibrateModal] = useState(false);
+  const [calibrateValue, setCalibrateValue] = useState('');
 
   useEffect(() => {
     if (!showCafecitoPanel && !showUnlockModal && !showCreatorModal) return;
@@ -260,6 +320,19 @@ export default function App() {
       return visitorId;
     } catch {
       return 'v-session-' + Date.now().toString(36);
+    }
+  }, []);
+
+  const getOrCreateSessionId = useCallback(() => {
+    try {
+      let sessionId = sessionStorage.getItem('auravision_session_id');
+      if (!sessionId) {
+        sessionId = 's-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+        sessionStorage.setItem('auravision_session_id', sessionId);
+      }
+      return sessionId;
+    } catch {
+      return 's-' + Date.now().toString(36);
     }
   }, []);
 
@@ -297,7 +370,7 @@ export default function App() {
     }
   }, [history]);
 
-  // Real Visitor Counter & Pro Status via server API (excluding authenticated creator)
+  // Real Visitor Counter & Pro Status via server API
   const refreshProStatus = useCallback(
     async (tokenOverride?: string) => {
       try {
@@ -329,18 +402,41 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+
+    // Immediately fetch current total visits so counter renders without wait
+    fetch('/api/visitors')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.totalVisits === 'number') {
+          setVisitorCount(data.totalVisits);
+        }
+      })
+      .catch(() => {});
+
+    // Register visit hit with session and timezone
     const registerVisit = async () => {
       try {
-        const creatorActive =
-          localStorage.getItem('auravision_is_creator') === 'true' &&
-          Boolean(localStorage.getItem('auravision_creator_token'));
-
         const visitorId = getOrCreateVisitorId();
+        const sessionId = getOrCreateSessionId();
+        const excludeVisit = localStorage.getItem('auravision_exclude_creator_visit') === 'true';
+
+        let timezone = 'UTC';
+        try {
+          timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        } catch {
+          // fallback
+        }
 
         const res = await fetch('/api/visitors/hit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ visitorId, isCreator: creatorActive }),
+          body: JSON.stringify({
+            visitorId,
+            sessionId,
+            excludeVisit,
+            timezone,
+            lang,
+          }),
         });
         if (res.ok) {
           const data = await res.json();
@@ -352,12 +448,13 @@ export default function App() {
         // Silent network fallback
       }
     };
+
     registerVisit();
     refreshProStatus();
     return () => {
       active = false;
     };
-  }, [getOrCreateVisitorId, refreshProStatus]);
+  }, [getOrCreateVisitorId, getOrCreateSessionId, refreshProStatus, lang]);
 
   const stopAnyVoicePlayback = useCallback(() => {
     if (activeAudioRef.current) {
@@ -759,10 +856,15 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           setCreatorDashboard({
+            masterCodes: data.masterCodes,
             activationCodes: data.activationCodes || [],
             paymentClaims: data.paymentClaims || [],
+            visitorStats: data.visitorStats,
             stats: data.stats || { unlockedCount: 0, totalClaims: 0 },
           });
+          if (typeof data.visitorStats?.totalVisits === 'number') {
+            setVisitorCount(data.visitorStats.totalVisits);
+          }
         }
       } catch {
         // Ignore network error
@@ -776,6 +878,78 @@ export default function App() {
     setShowCreatorModal(true);
     if (creatorToken) {
       loadCreatorDashboard(creatorToken);
+    }
+  };
+
+  const handleTestHit = async () => {
+    try {
+      let timezone = 'UTC';
+      try {
+        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      } catch {}
+      const res = await fetch('/api/visitors/test-hit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timezone, lang }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setVisitorCount(data.totalVisits);
+        if (creatorDashboard) {
+          setCreatorDashboard({
+            ...creatorDashboard,
+            visitorStats: {
+              ...creatorDashboard.visitorStats,
+              totalVisits: data.totalVisits,
+              uniqueVisitors: data.uniqueVisitors,
+              countriesCount: data.countriesCount,
+              recentVisits: data.recentVisits,
+              consultationsLog: creatorDashboard.visitorStats?.consultationsLog || [],
+            },
+          });
+        }
+        showToast('¡Visita de prueba registrada con éxito! (+1)');
+      }
+    } catch {
+      showToast('No se pudo registrar la visita de prueba', 'error');
+    }
+  };
+
+  const handleCalibrateCounter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = parseInt(calibrateValue, 10);
+    if (!val || val < 1) {
+      showToast('Ingresa un número de visitas válido mayor a 0', 'error');
+      return;
+    }
+    if (!creatorToken) return;
+    try {
+      const res = await fetch('/api/creator/calibrate-counter', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-creator-token': creatorToken,
+        },
+        body: JSON.stringify({ newCount: val }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setVisitorCount(data.totalVisits);
+        if (creatorDashboard?.visitorStats) {
+          setCreatorDashboard({
+            ...creatorDashboard,
+            visitorStats: {
+              ...creatorDashboard.visitorStats,
+              totalVisits: data.totalVisits,
+            },
+          });
+        }
+        setShowCalibrateModal(false);
+        setCalibrateValue('');
+        showToast(`Contador base calibrado a ${data.totalVisits} visitas.`);
+      }
+    } catch {
+      showToast('No se pudo calibrar el contador', 'error');
     }
   };
 
@@ -1107,19 +1281,19 @@ export default function App() {
   };
 
   const toggleCreatorExclusion = () => {
-    if (!isCreator && !creatorToken) {
+    if (!creatorToken) {
       showToast(t.toasts.creatorPinRequired);
       openCreatorPanel();
       return;
     }
-    const newCreatorState = !isCreator;
-    setIsCreator(newCreatorState);
+    const nextVal = !excludeCreatorVisits;
+    setExcludeCreatorVisits(nextVal);
     try {
-      localStorage.setItem('auravision_is_creator', newCreatorState.toString());
+      localStorage.setItem('auravision_exclude_creator_visit', nextVal ? 'true' : 'false');
     } catch {
       // Ignore storage error
     }
-    showToast(newCreatorState ? t.toasts.creatorExcluded : t.toasts.creatorIncluded);
+    showToast(nextVal ? t.toasts.creatorExcluded : t.toasts.creatorIncluded);
   };
 
   return (
@@ -2328,12 +2502,24 @@ export default function App() {
       {/* Footer with Real Visitor Counter (excluding creator) & Mercado Pago / PayPal Cafecito */}
       <footer className="max-w-7xl mx-auto px-4 sm:px-6 py-8 border-t border-slate-200 dark:border-slate-800/80 mt-10 space-y-6 text-center text-xs text-slate-600 dark:text-slate-400">
         <div className="flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 font-mono-num text-xs">
-            <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-            <span>
-              {t.footer.realVisits} <strong className="text-emerald-600 dark:text-emerald-400">{visitorCount}</strong>
+          <button
+            type="button"
+            onClick={openCreatorPanel}
+            title="Ver estadísticas en detalle (países y consultas)"
+            className="group inline-flex items-center gap-2.5 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-xs hover:border-purple-400 dark:hover:border-purple-500/50 hover:shadow-md transition-all cursor-pointer font-mono-num text-xs text-slate-700 dark:text-slate-300"
+          >
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-          </div>
+            <Users className="w-4 h-4 text-purple-600 dark:text-purple-400 group-hover:scale-110 transition-transform" />
+            <span>
+              {t.footer.realVisits} <strong className="text-emerald-600 dark:text-emerald-400 text-sm font-bold">{visitorCount}</strong>
+            </span>
+            <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold underline group-hover:text-purple-500">
+              Ver detalle →
+            </span>
+          </button>
         </div>
 
         <div className="max-w-xl mx-auto p-5 rounded-2xl border border-purple-200 dark:border-purple-500/25 bg-white dark:bg-slate-900/70 space-y-3 shadow-sm">
@@ -2377,7 +2563,7 @@ export default function App() {
               onClick={toggleCreatorExclusion}
               className="hover:text-slate-600 dark:hover:text-slate-400 underline transition-colors"
             >
-              {isCreator ? t.footer.creatorExclusionActive : t.footer.creatorExclusionEnable}
+              {excludeCreatorVisits ? t.footer.creatorExclusionActive : t.footer.creatorExclusionEnable}
             </button>
             <span aria-hidden="true">·</span>
             <button
@@ -2686,134 +2872,404 @@ export default function App() {
               </form>
             ) : (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 text-center">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">{t.creatorModal.unlockedUsers}</span>
-                    <strong className="text-lg font-mono-num text-emerald-600 dark:text-emerald-400">
-                      {creatorDashboard?.stats.unlockedCount ?? 0}
-                    </strong>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">{t.creatorModal.activeClaims}</span>
-                    <strong className="text-lg font-mono-num text-purple-600 dark:text-purple-400">
-                      {creatorDashboard?.stats.totalClaims ?? 0}
-                    </strong>
-                  </div>
+                {/* Sub-tab Navigation */}
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950">
+                  <button
+                    type="button"
+                    onClick={() => setCreatorSubTab('visits')}
+                    className={`min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all truncate ${
+                      creatorSubTab === 'visits'
+                        ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-200 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.creatorModal.visitsTab}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatorSubTab('consultations')}
+                    className={`min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all truncate ${
+                      creatorSubTab === 'consultations'
+                        ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-200 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.creatorModal.consultationsTab}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatorSubTab('codes')}
+                    className={`min-h-[36px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all truncate ${
+                      creatorSubTab === 'codes'
+                        ? 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-200 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.creatorModal.codesTab}
+                  </button>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                      {t.creatorModal.codesTitle}
-                    </h4>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={isCreatorBusy}
-                        onClick={() => handleGenerateActivationCode(false)}
-                        className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> {t.creatorModal.oneUseBtn}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isCreatorBusy}
-                        onClick={() => handleGenerateActivationCode(true)}
-                        className="px-2.5 py-1.5 rounded-lg border border-purple-500/40 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10 text-[11px] font-semibold inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> {t.creatorModal.multiUseBtn}
-                      </button>
+                {/* Subtab 1: Visits & Countries */}
+                {creatorSubTab === 'visits' && (
+                  <div className="space-y-4">
+                    {/* 4 Metric Cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">Total Visitas</span>
+                        <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-emerald-600 dark:text-emerald-400">
+                          {creatorDashboard?.visitorStats?.totalVisits ?? visitorCount}
+                        </strong>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">{t.creatorModal.uniqueVisitorsLabel}</span>
+                        <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-purple-600 dark:text-purple-400">
+                          {creatorDashboard?.visitorStats?.uniqueVisitors ?? 1}
+                        </strong>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">{t.creatorModal.activeCountriesLabel}</span>
+                        <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-amber-600 dark:text-amber-400">
+                          {creatorDashboard?.visitorStats?.countriesCount ? Object.keys(creatorDashboard.visitorStats.countriesCount).length : 0}
+                        </strong>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">{t.creatorModal.totalConsultationsLabel}</span>
+                        <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-cyan-600 dark:text-cyan-400">
+                          {creatorDashboard?.visitorStats?.consultationsLog?.length ?? 0}
+                        </strong>
+                      </div>
                     </div>
-                  </div>
-                  {/* Master Codes Card */}
-                  <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 text-xs space-y-1.5 mb-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-purple-800 dark:text-purple-200">PIN Creador (Admin):</span>
-                      <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">182449</code>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-purple-800 dark:text-purple-200">Pase PayPal / Pro (Desbloqueo):</span>
-                      <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">AURA27</code>
-                    </div>
-                  </div>
 
-                  <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
-                    {creatorDashboard?.activationCodes.length ? (
-                      creatorDashboard.activationCodes.map((c) => (
-                        <div
-                          key={c.code}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <code className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{c.code}</code>
-                            <span className="text-[10px] text-slate-500">
-                              {c.multiUse ? t.creatorModal.multiUseLabel : c.usedBy ? t.creatorModal.usedLabel : t.creatorModal.availableLabel}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(c.code);
-                                showToast(`${t.toasts.copiedPrefix}${c.code}`);
-                              }}
-                              className="p-1 text-slate-500 hover:text-purple-500"
-                              title="Copy"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteActivationCode(c.code)}
-                              className="p-1 text-red-500 hover:text-red-700"
-                              title="Delete code"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                    {/* Toolbar: Live Refresh, Test Hit, Calibration, and Exclusion Toggle */}
+                    <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/20 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => creatorToken && loadCreatorDashboard(creatorToken)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs transition-colors"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-purple-600" />
+                            <span>{t.creatorModal.refreshStatsBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleTestHit}
+                            title="Registra una visita de prueba de inmediato para verificar que el contador funciona"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-2xs transition-all active:scale-95"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-emerald-100" />
+                            <span>{t.creatorModal.testHitBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCalibrateModal((prev) => !prev)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 hover:text-purple-600 transition-colors"
+                          >
+                            <Sliders className="w-3.5 h-3.5" />
+                            <span>{t.creatorModal.calibrateBtn}</span>
+                          </button>
                         </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-slate-500 py-1">No hay códigos personalizados adicionales (los códigos principales 182449 y AURA27 están activos permanentemente).</p>
+
+                        {/* Exclusion Switch */}
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs select-none">
+                          <input
+                            type="checkbox"
+                            checked={excludeCreatorVisits}
+                            onChange={toggleCreatorExclusion}
+                            className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500 cursor-pointer"
+                          />
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">
+                            {t.creatorModal.excludeVisitsLabel}
+                          </span>
+                        </label>
+                      </div>
+
+                      {/* Optional inline calibration box */}
+                      {showCalibrateModal && (
+                        <form onSubmit={handleCalibrateCounter} className="flex items-center gap-2 pt-2 border-t border-purple-500/20">
+                          <input
+                            type="number"
+                            min="1"
+                            max="1000000"
+                            value={calibrateValue}
+                            onChange={(e) => setCalibrateValue(e.target.value)}
+                            placeholder="Ej. 150"
+                            className="w-32 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-num text-slate-900 dark:text-slate-100 focus:outline-none focus:border-purple-500"
+                          />
+                          <button
+                            type="submit"
+                            className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-colors"
+                          >
+                            Guardar número base
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCalibrateModal(false)}
+                            className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-700"
+                          >
+                            Cancelar
+                          </button>
+                        </form>
+                      )}
+                    </div>
+
+                    {/* Breakdown by Country */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                          <Globe className="w-3.5 h-3.5 text-purple-600" />
+                          <span>{t.creatorModal.countriesTitle}</span>
+                        </h4>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Total acumulado
+                        </span>
+                      </div>
+                      <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                        {(() => {
+                          const countries = creatorDashboard?.visitorStats?.countriesCount || {};
+                          const entries = Object.entries(countries).sort((a, b) => b[1] - a[1]);
+                          const maxCount = entries.length > 0 ? entries[0][1] : 1;
+                          const totalCountryHits = entries.reduce((acc, curr) => acc + curr[1], 0) || 1;
+
+                          if (entries.length === 0) {
+                            return (
+                              <p className="text-xs text-slate-500 py-3 text-center">
+                                Aún no se registran visitas por país geolocalizadas.
+                              </p>
+                            );
+                          }
+
+                          return entries.map(([country, count]) => {
+                            const pct = Math.round((count / totalCountryHits) * 100);
+                            const barWidth = Math.max(10, Math.round((count / maxCount) * 100));
+                            return (
+                              <div
+                                key={country}
+                                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2">
+                                    <span className="text-base leading-none">{getCountryFlag(country)}</span>
+                                    <span>{country}</span>
+                                  </span>
+                                  <span className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-500/15 text-purple-700 dark:text-purple-300">
+                                    {count} {count === 1 ? 'visita' : 'visitas'} ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-purple-500 to-emerald-500 transition-all duration-500"
+                                    style={{ width: `${barWidth}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* Live Recent Visits Feed */}
+                    {creatorDashboard?.visitorStats?.recentVisits && creatorDashboard.visitorStats.recentVisits.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{t.creatorModal.recentVisitsTitle}</span>
+                        </h4>
+                        <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                          {creatorDashboard.visitorStats.recentVisits.map((vis) => (
+                            <div
+                              key={vis.id}
+                              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/40 border border-slate-200/80 dark:border-slate-800/80 text-[11px]"
+                            >
+                              <span className="inline-flex items-center gap-2 truncate">
+                                <span className="text-sm">{getCountryFlag(vis.country)}</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{vis.country}</span>
+                                {vis.isNewVisitor ? (
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                    Nuevo
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                    Sesión
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500 shrink-0 font-mono-num">
+                                {new Date(vis.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
-                </div>
+                )}
 
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t.creatorModal.claimsTitle}
-                  </h4>
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                    {creatorDashboard?.paymentClaims.length ? (
-                      creatorDashboard.paymentClaims.map((claim) => (
-                        <div
-                          key={claim.id}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {claim.method === 'mercadopago' ? 'Mercado Pago' : 'PayPal'} · {claim.reference}
+                {/* Subtab 2: Consultations Log */}
+                {creatorSubTab === 'consultations' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        {t.creatorModal.consultationsTitle}
+                      </h4>
+                      <span className="text-xs font-mono-num font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300">
+                        {creatorDashboard?.visitorStats?.consultationsLog?.length ?? 0} registros
+                      </span>
+                    </div>
+                    <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                      {creatorDashboard?.visitorStats?.consultationsLog?.length ? (
+                        creatorDashboard.visitorStats.consultationsLog.map((scan) => (
+                          <div
+                            key={scan.id}
+                            className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {scan.subjectName} <span className="font-normal text-slate-500 capitalize">({scan.targetType})</span>
+                              </span>
+                              <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                                {scan.vibrationLevel}
+                              </span>
                             </div>
-                            <div className="text-[10px] text-slate-500 truncate">
-                              {claim.email || t.creatorModal.noEmail} · {claim.status === 'active' ? t.creatorModal.statusActive : t.creatorModal.statusRevoked}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-full inline-block shadow-sm" style={{ backgroundColor: scan.primaryColor.includes('#') ? scan.primaryColor : '#7c3aed' }} />
+                                <span className="font-semibold text-slate-700 dark:text-slate-300">{scan.primaryColor}</span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1">{getCountryFlag(scan.country)} {scan.country}</span>
+                              </span>
+                              <span className="font-mono-num">{new Date(scan.timestamp).toLocaleString()}</span>
                             </div>
                           </div>
-                          {claim.status === 'active' && (
-                            <button
-                              type="button"
-                              onClick={() => handleRevokeClaim(claim.id)}
-                              className="px-2 py-1 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-500/10 inline-flex items-center gap-1 shrink-0"
-                            >
-                              <Ban className="w-3 h-3" /> {t.creatorModal.revokeBtn}
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-slate-500 py-2">{t.creatorModal.noClaims}</p>
-                    )}
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-500 py-6 text-center">{t.creatorModal.noConsultations}</p>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* Subtab 3: Codes & Payments */}
+                {creatorSubTab === 'codes' && (
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                          {t.creatorModal.codesTitle}
+                        </h4>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={isCreatorBusy}
+                            onClick={() => handleGenerateActivationCode(false)}
+                            className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> {t.creatorModal.oneUseBtn}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isCreatorBusy}
+                            onClick={() => handleGenerateActivationCode(true)}
+                            className="px-2.5 py-1.5 rounded-lg border border-purple-500/40 text-purple-700 dark:text-purple-300 hover:bg-purple-500/10 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> {t.creatorModal.multiUseBtn}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Master Codes Card */}
+                      <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 text-xs space-y-1.5 mb-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-purple-800 dark:text-purple-200">PIN Creador (Admin):</span>
+                          <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">182449</code>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-purple-800 dark:text-purple-200">Pase PayPal / Pro (Desbloqueo):</span>
+                          <code className="font-mono-num font-bold px-2 py-0.5 rounded bg-purple-200 dark:bg-purple-900/60 text-purple-900 dark:text-purple-100">AURA27</code>
+                        </div>
+                      </div>
+
+                      <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                        {creatorDashboard?.activationCodes.length ? (
+                          creatorDashboard.activationCodes.map((c) => (
+                            <div
+                              key={c.code}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <code className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{c.code}</code>
+                                <span className="text-[10px] text-slate-500">
+                                  {c.multiUse ? t.creatorModal.multiUseLabel : c.usedBy ? t.creatorModal.usedLabel : t.creatorModal.availableLabel}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(c.code);
+                                    showToast(`${t.toasts.copiedPrefix}${c.code}`);
+                                  }}
+                                  className="p-1 text-slate-500 hover:text-purple-500"
+                                  title="Copy"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteActivationCode(c.code)}
+                                  className="p-1 text-red-500 hover:text-red-700"
+                                  title="Delete code"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-xs text-slate-500 py-1">No hay códigos personalizados adicionales.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                        {t.creatorModal.claimsTitle}
+                      </h4>
+                      <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                        {creatorDashboard?.paymentClaims.length ? (
+                          creatorDashboard.paymentClaims.map((claim) => (
+                            <div
+                              key={claim.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {claim.method === 'mercadopago' ? 'Mercado Pago' : 'PayPal'} · {claim.reference}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {claim.email || t.creatorModal.noEmail} · {claim.status === 'active' ? t.creatorModal.statusActive : t.creatorModal.statusRevoked}
+                                </div>
+                              </div>
+                              {claim.status === 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeClaim(claim.id)}
+                                  className="px-2 py-1 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-500/10 inline-flex items-center gap-1 shrink-0"
+                                >
+                                  <Ban className="w-3 h-3" /> {t.creatorModal.revokeBtn}
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-xs text-slate-500 py-2">{t.creatorModal.noClaims}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex justify-end pt-2 border-t border-slate-200 dark:border-slate-800">
                   <button

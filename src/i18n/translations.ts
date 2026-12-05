@@ -222,6 +222,20 @@ export interface TranslationPack {
     revokeBtn: string;
     noClaims: string;
     logoutBtn: string;
+    visitsTab: string;
+    consultationsTab: string;
+    codesTab: string;
+    countriesTitle: string;
+    consultationsTitle: string;
+    noConsultations: string;
+    refreshStatsBtn: string;
+    testHitBtn: string;
+    calibrateBtn: string;
+    excludeVisitsLabel: string;
+    uniqueVisitorsLabel: string;
+    activeCountriesLabel: string;
+    totalConsultationsLabel: string;
+    recentVisitsTitle: string;
   };
   toasts: {
     audioExported: string;
@@ -494,7 +508,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
     },
     creatorModal: {
       title: 'Panel del Creador',
-      subtitleActive: 'Gestiona códigos de acceso y comprobantes recibidos',
+      subtitleActive: 'Gestiona estadísticas de visitas, códigos y comprobantes',
       subtitleLogin: 'Ingresa el código de creador para habilitar tu acceso y excluir tus visitas',
       pinLabel: 'Código de Creador',
       verifyingBtn: 'Verificando...',
@@ -515,6 +529,20 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       revokeBtn: 'Revocar',
       noClaims: 'Sin comprobantes registrados todavía.',
       logoutBtn: 'Cerrar sesión de creador',
+      visitsTab: 'Visitas y Países',
+      consultationsTab: 'Consultas Realizadas',
+      codesTab: 'Códigos y Pagos',
+      countriesTitle: 'Visitas por País',
+      consultationsTitle: 'Historial de Consultas de Aura',
+      noConsultations: 'Aún no se han registrado consultas en el sistema.',
+      refreshStatsBtn: 'Actualizar Datos',
+      testHitBtn: '+1 Probar Contador',
+      calibrateBtn: 'Ajustar Base',
+      excludeVisitsLabel: 'Excluir mis visitas al navegar',
+      uniqueVisitorsLabel: 'Visitantes Únicos',
+      activeCountriesLabel: 'Países Registrados',
+      totalConsultationsLabel: 'Lecturas Realizadas',
+      recentVisitsTitle: 'Visitas Recientes en Vivo',
     },
     toasts: {
       audioExported: 'Audio de frecuencia áurica (.wav) descargado correctamente.',
@@ -785,7 +813,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
     },
     creatorModal: {
       title: 'Creator Panel',
-      subtitleActive: 'Manage activation codes and submitted payment claims',
+      subtitleActive: 'Manage visit stats, codes, and payment claims',
       subtitleLogin: 'Enter the creator code to enable unlimited access and exclude your visits',
       pinLabel: 'Creator Code',
       verifyingBtn: 'Verifying...',
@@ -806,6 +834,20 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       revokeBtn: 'Revoke',
       noClaims: 'No receipts recorded yet.',
       logoutBtn: 'Sign out of creator mode',
+      visitsTab: 'Visits & Countries',
+      consultationsTab: 'Consultations Log',
+      codesTab: 'Codes & Payments',
+      countriesTitle: 'Visits by Country',
+      consultationsTitle: 'Aura Consultations Log',
+      noConsultations: 'No consultations recorded in the system yet.',
+      refreshStatsBtn: 'Refresh Stats',
+      testHitBtn: '+1 Test Hit',
+      calibrateBtn: 'Calibrate Base',
+      excludeVisitsLabel: 'Exclude my own visits while browsing',
+      uniqueVisitorsLabel: 'Unique Visitors',
+      activeCountriesLabel: 'Active Countries',
+      totalConsultationsLabel: 'Total Aura Readings',
+      recentVisitsTitle: 'Live Recent Visits',
     },
     toasts: {
       audioExported: 'Auric frequency audio (.wav) downloaded successfully.',
@@ -1076,7 +1118,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
     },
     creatorModal: {
       title: 'Painel do Criador',
-      subtitleActive: 'Gerencie códigos de acesso e comprovantes recebidos',
+      subtitleActive: 'Gerencie estatísticas, códigos e comprovantes',
       subtitleLogin: 'Digite o código de criador para liberar acesso e excluir suas visitas',
       pinLabel: 'Código do Criador',
       verifyingBtn: 'Verificando...',
@@ -1097,6 +1139,20 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       revokeBtn: 'Revogar',
       noClaims: 'Nenhum comprovante registrado ainda.',
       logoutBtn: 'Sair do modo criador',
+      visitsTab: 'Visitas e Países',
+      consultationsTab: 'Consultas Realizadas',
+      codesTab: 'Códigos e Pagamentos',
+      countriesTitle: 'Visitas por País',
+      consultationsTitle: 'Histórico de Consultas de Aura',
+      noConsultations: 'Nenhuma consulta registrada no sistema ainda.',
+      refreshStatsBtn: 'Atualizar Dados',
+      testHitBtn: '+1 Testar Contador',
+      calibrateBtn: 'Ajustar Base',
+      excludeVisitsLabel: 'Excluir minhas visitas ao navegar',
+      uniqueVisitorsLabel: 'Visitantes Únicos',
+      activeCountriesLabel: 'Países Registrados',
+      totalConsultationsLabel: 'Leituras Realizadas',
+      recentVisitsTitle: 'Visitas Recentes em Tempo Real',
     },
     toasts: {
       audioExported: 'Áudio de frequência áurica (.wav) baixado com sucesso.',
@@ -1367,7 +1423,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
     },
     creatorModal: {
       title: 'Panneau Créateur',
-      subtitleActive: 'Gérez les codes d’activation et les reçus soumis',
+      subtitleActive: 'Gérez les statistiques, codes et reçus',
       subtitleLogin: 'Entrez le code créateur pour activer votre accès et exclure vos visites',
       pinLabel: 'Code Créateur',
       verifyingBtn: 'Vérification...',
@@ -1388,6 +1444,20 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       revokeBtn: 'Révoquer',
       noClaims: 'Aucun reçu enregistré pour le moment.',
       logoutBtn: 'Quitter le mode créateur',
+      visitsTab: 'Visites & Pays',
+      consultationsTab: 'Consultations',
+      codesTab: 'Codes & Paiements',
+      countriesTitle: 'Visites par Pays',
+      consultationsTitle: 'Journal des Consultations d’Aura',
+      noConsultations: 'Aucune consultation enregistrée pour l’instant.',
+      refreshStatsBtn: 'Actualiser les Données',
+      testHitBtn: '+1 Tester le Compteur',
+      calibrateBtn: 'Calibrer la Base',
+      excludeVisitsLabel: 'Exclure mes visites lors de la navigation',
+      uniqueVisitorsLabel: 'Visiteurs Uniques',
+      activeCountriesLabel: 'Pays Actifs',
+      totalConsultationsLabel: 'Consultations Totales',
+      recentVisitsTitle: 'Visites Récentes en Direct',
     },
     toasts: {
       audioExported: 'Audio de fréquence aurique (.wav) téléchargé avec succès.',

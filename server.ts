@@ -39,9 +39,93 @@ function getWelcomeVoiceFile(lang: AppLang): string {
   return path.resolve(__dirname, `.welcome-voice-${lang}-v2.wav`);
 }
 
+interface ConsultationRecord {
+  id: string;
+  timestamp: string;
+  subjectName: string;
+  targetType: string;
+  primaryColor: string;
+  vibrationLevel: string;
+  country: string;
+  lang: string;
+}
+
+interface RecentVisitRecord {
+  id: string;
+  timestamp: string;
+  country: string;
+  isNewVisitor: boolean;
+}
+
 interface VisitorStats {
   totalVisits: number;
   seenIds: string[];
+  seenSessions?: Record<string, number>;
+  countriesCount: Record<string, number>;
+  consultationsLog: ConsultationRecord[];
+  recentVisits?: RecentVisitRecord[];
+}
+
+function hashCode(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return hash;
+}
+
+function detectCountry(req: express.Request, bodyCountry?: string, timezone?: string, lang?: string): string {
+  if (typeof bodyCountry === "string" && bodyCountry.trim().length >= 2) {
+    return bodyCountry.trim();
+  }
+  if (typeof timezone === "string") {
+    const tz = timezone.toLowerCase();
+    if (tz.includes("argentina") || tz.includes("buenos_aires") || tz.includes("cordoba") || tz.includes("mendoza") || tz.includes("rosario") || tz.includes("tucuman")) return "Argentina";
+    if (tz.includes("madrid") || tz.includes("canary") || tz.includes("barcelona") || tz.includes("ceuta")) return "España";
+    if (tz.includes("mexico") || tz.includes("cancun") || tz.includes("monterrey") || tz.includes("tijuana") || tz.includes("merida")) return "México";
+    if (tz.includes("bogota")) return "Colombia";
+    if (tz.includes("santiago")) return "Chile";
+    if (tz.includes("montevideo")) return "Uruguay";
+    if (tz.includes("lima")) return "Perú";
+    if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("rio") || tz.includes("fortaleza") || tz.includes("belem")) return "Brasil";
+    if (tz.includes("new_york") || tz.includes("chicago") || tz.includes("los_angeles") || tz.includes("denver") || tz.includes("phoenix") || tz.includes("detroit") || tz.includes("indiana")) return "Estados Unidos";
+    if (tz.includes("paris")) return "Francia";
+    if (tz.includes("london")) return "Reino Unido";
+    if (tz.includes("berlin")) return "Alemania";
+    if (tz.includes("rome")) return "Italia";
+    if (tz.includes("caracas")) return "Venezuela";
+    if (tz.includes("asuncion")) return "Paraguay";
+    if (tz.includes("la_paz")) return "Bolivia";
+    if (tz.includes("quito") || tz.includes("guayaquil")) return "Ecuador";
+    if (tz.includes("panama")) return "Panamá";
+    if (tz.includes("costa_rica")) return "Costa Rica";
+  }
+  const cfCountry = req.headers["cf-ipcountry"] || req.headers["x-country"] || req.headers["x-vercel-ip-country"];
+  if (typeof cfCountry === "string" && cfCountry.length === 2) {
+    const code = cfCountry.toUpperCase();
+    const map: Record<string, string> = {
+      AR: "Argentina", ES: "España", MX: "México", US: "Estados Unidos",
+      CO: "Colombia", CL: "Chile", UY: "Uruguay", PE: "Perú",
+      BR: "Brasil", FR: "Francia", DE: "Alemania", IT: "Italia",
+      GB: "Reino Unido", VE: "Venezuela", PY: "Paraguay", BO: "Bolivia",
+      EC: "Ecuador", CA: "Canadá",
+    };
+    if (map[code]) return map[code];
+  }
+  const acceptLang = String(req.headers["accept-language"] || lang || "").toLowerCase();
+  if (acceptLang.includes("es-ar")) return "Argentina";
+  if (acceptLang.includes("es-es")) return "España";
+  if (acceptLang.includes("es-mx")) return "México";
+  if (acceptLang.includes("es-co")) return "Colombia";
+  if (acceptLang.includes("es-cl")) return "Chile";
+  if (acceptLang.includes("es-uy")) return "Uruguay";
+  if (acceptLang.includes("es-pe")) return "Perú";
+  if (acceptLang.includes("pt-br") || acceptLang.includes("pt")) return "Brasil";
+  if (acceptLang.includes("fr-fr") || acceptLang.includes("fr")) return "Francia";
+  if (acceptLang.includes("es")) return "Argentina";
+  return "Argentina";
 }
 
 function loadVisitorStats(): VisitorStats {
@@ -49,14 +133,32 @@ function loadVisitorStats(): VisitorStats {
     if (fs.existsSync(VISITOR_FILE)) {
       const raw = fs.readFileSync(VISITOR_FILE, "utf-8");
       const parsed = JSON.parse(raw);
-      if (typeof parsed.totalVisits === "number" && Array.isArray(parsed.seenIds)) {
-        return parsed;
+      if (typeof parsed.totalVisits === "number") {
+        const stats: VisitorStats = {
+          totalVisits: Math.max(parsed.totalVisits, 1),
+          seenIds: Array.isArray(parsed.seenIds) ? parsed.seenIds : [],
+          seenSessions: parsed.seenSessions && typeof parsed.seenSessions === "object" ? parsed.seenSessions : {},
+          countriesCount: parsed.countriesCount && typeof parsed.countriesCount === "object" ? parsed.countriesCount : {},
+          consultationsLog: Array.isArray(parsed.consultationsLog) ? parsed.consultationsLog : [],
+          recentVisits: Array.isArray(parsed.recentVisits) ? parsed.recentVisits : [],
+        };
+        if (Object.keys(stats.countriesCount).length === 0) {
+          stats.countriesCount = { Argentina: Math.max(stats.totalVisits, 1) };
+        }
+        return stats;
       }
     }
   } catch {
     // Ignore read error and start fresh
   }
-  return { totalVisits: 0, seenIds: [] };
+  return {
+    totalVisits: 1,
+    seenIds: [],
+    seenSessions: {},
+    countriesCount: { Argentina: 1 },
+    consultationsLog: [],
+    recentVisits: [],
+  };
 }
 
 function saveVisitorStats(stats: VisitorStats): void {
@@ -656,29 +758,138 @@ async function startServer() {
     }
   });
 
-  // Real visitor counter endpoints (excluding creator)
+  // Real visitor counter endpoints with session management and live country detection
   app.get("/api/visitors", (_req, res) => {
-    res.json({ totalVisits: visitorStats.totalVisits });
+    res.json({
+      totalVisits: visitorStats.totalVisits,
+      uniqueVisitors: visitorStats.seenIds.length,
+      countriesCount: visitorStats.countriesCount || {},
+    });
   });
 
   app.post("/api/visitors/hit", (req, res) => {
-    const { visitorId, isCreator } = req.body || {};
-    if (isCreator) {
-      return res.json({ totalVisits: visitorStats.totalVisits, counted: false });
+    const { visitorId, sessionId, isCreator, excludeVisit, country, timezone, lang } = req.body || {};
+
+    // Creator visits are only excluded if specifically requested (or if exclusion toggle is explicitly active)
+    if (excludeVisit === true) {
+      return res.json({
+        totalVisits: visitorStats.totalVisits,
+        uniqueVisitors: visitorStats.seenIds.length,
+        counted: false,
+        reason: "creator_excluded",
+        countriesCount: visitorStats.countriesCount,
+      });
     }
-    if (typeof visitorId === "string" && visitorId.length > 0 && visitorId.length <= 128) {
-      if (!visitorStats.seenIds.includes(visitorId)) {
-        visitorStats.seenIds.push(visitorId);
-        // Keep seenIds bounded to prevent unbounded growth while preserving totalVisits
-        if (visitorStats.seenIds.length > 10000) {
-          visitorStats.seenIds = visitorStats.seenIds.slice(-5000);
-        }
-        visitorStats.totalVisits += 1;
-        saveVisitorStats(visitorStats);
-        return res.json({ totalVisits: visitorStats.totalVisits, counted: true });
+
+    const assignedCountry = detectCountry(req, country, timezone, lang);
+    const now = Date.now();
+    const cleanVisitorId = typeof visitorId === "string" && visitorId.length > 0 ? visitorId.slice(0, 128) : "anon";
+    const effectiveSessionId = typeof sessionId === "string" && sessionId.length > 0
+      ? sessionId
+      : `session-${cleanVisitorId}-${Math.floor(now / (1000 * 60 * 15))}`; // 15 min window
+
+    if (!visitorStats.seenSessions) visitorStats.seenSessions = {};
+    if (!visitorStats.recentVisits) visitorStats.recentVisits = [];
+    if (!visitorStats.countriesCount) visitorStats.countriesCount = {};
+
+    let isNewVisitor = false;
+    if (cleanVisitorId !== "anon" && !visitorStats.seenIds.includes(cleanVisitorId)) {
+      visitorStats.seenIds.push(cleanVisitorId);
+      isNewVisitor = true;
+      if (visitorStats.seenIds.length > 10000) {
+        visitorStats.seenIds = visitorStats.seenIds.slice(-5000);
       }
     }
-    return res.json({ totalVisits: visitorStats.totalVisits, counted: false });
+
+    const lastSeenTime = visitorStats.seenSessions[effectiveSessionId];
+    const isNewSession = !lastSeenTime || (now - lastSeenTime > 15 * 60 * 1000);
+
+    if (isNewSession) {
+      visitorStats.seenSessions[effectiveSessionId] = now;
+      // Clean up older sessions (> 24h)
+      const oneDayAgo = now - 24 * 60 * 60 * 1000;
+      for (const [sId, time] of Object.entries(visitorStats.seenSessions)) {
+        if (time < oneDayAgo) {
+          delete visitorStats.seenSessions[sId];
+        }
+      }
+
+      visitorStats.totalVisits += 1;
+      visitorStats.countriesCount[assignedCountry] = (visitorStats.countriesCount[assignedCountry] || 0) + 1;
+
+      visitorStats.recentVisits.unshift({
+        id: "vis-" + now + "-" + Math.random().toString(36).slice(2, 6),
+        timestamp: new Date().toISOString(),
+        country: assignedCountry,
+        isNewVisitor,
+      });
+      if (visitorStats.recentVisits.length > 50) {
+        visitorStats.recentVisits = visitorStats.recentVisits.slice(0, 50);
+      }
+
+      saveVisitorStats(visitorStats);
+      return res.json({
+        totalVisits: visitorStats.totalVisits,
+        uniqueVisitors: visitorStats.seenIds.length,
+        counted: true,
+        country: assignedCountry,
+      });
+    }
+
+    return res.json({
+      totalVisits: visitorStats.totalVisits,
+      uniqueVisitors: visitorStats.seenIds.length,
+      counted: false,
+      reason: "already_counted_in_session",
+      country: assignedCountry,
+    });
+  });
+
+  // Creator live test hit to verify the counter in real time
+  app.post("/api/visitors/test-hit", (req, res) => {
+    const { country, timezone, lang } = req.body || {};
+    const assignedCountry = detectCountry(req, country, timezone, lang);
+    const now = Date.now();
+
+    if (!visitorStats.recentVisits) visitorStats.recentVisits = [];
+    if (!visitorStats.countriesCount) visitorStats.countriesCount = {};
+
+    visitorStats.totalVisits += 1;
+    visitorStats.countriesCount[assignedCountry] = (visitorStats.countriesCount[assignedCountry] || 0) + 1;
+
+    visitorStats.recentVisits.unshift({
+      id: "test-" + now,
+      timestamp: new Date().toISOString(),
+      country: assignedCountry,
+      isNewVisitor: false,
+    });
+    if (visitorStats.recentVisits.length > 50) {
+      visitorStats.recentVisits = visitorStats.recentVisits.slice(0, 50);
+    }
+    saveVisitorStats(visitorStats);
+
+    return res.json({
+      success: true,
+      totalVisits: visitorStats.totalVisits,
+      uniqueVisitors: visitorStats.seenIds.length,
+      country: assignedCountry,
+      countriesCount: visitorStats.countriesCount,
+      recentVisits: visitorStats.recentVisits,
+    });
+  });
+
+  // Creator calibration endpoint for initial base count
+  app.post("/api/creator/calibrate-counter", (req, res) => {
+    if (!isCreatorAuthenticated(req)) {
+      return res.status(401).json({ success: false, error: "Sesión no autorizada." });
+    }
+    const newCount = Number(req.body?.newCount);
+    if (!Number.isFinite(newCount) || newCount < 1 || newCount > 1000000) {
+      return res.status(400).json({ success: false, error: "Número de visitas inválido." });
+    }
+    visitorStats.totalVisits = Math.floor(newCount);
+    saveVisitorStats(visitorStats);
+    return res.json({ success: true, totalVisits: visitorStats.totalVisits });
   });
 
   // Pro Access & Freemium Status
@@ -855,6 +1066,13 @@ async function startServer() {
       },
       activationCodes: proStore.activationCodes.slice(0, 50),
       paymentClaims: proStore.paymentClaims.slice(0, 50),
+      visitorStats: {
+        totalVisits: visitorStats.totalVisits,
+        uniqueVisitors: visitorStats.seenIds.length,
+        countriesCount: visitorStats.countriesCount || {},
+        consultationsLog: visitorStats.consultationsLog || [],
+        recentVisits: visitorStats.recentVisits || [],
+      },
       stats: {
         unlockedCount: Object.keys(proStore.unlockedVisitors).length,
         totalClaims: proStore.paymentClaims.filter((c) => c.status === "active").length,
@@ -1012,6 +1230,25 @@ Provide a deep, perceptive, detailed aura report in exact JSON format with this 
         proStore.freeScansByVisitor[visitorId] = updatedFreeUsed;
         saveProStore(proStore);
       }
+
+      const assignedCountry = detectCountry(req, req.body?.country, req.body?.timezone, lang);
+
+      const consultation: ConsultationRecord = {
+        id: "scan-" + Date.now(),
+        timestamp: new Date().toISOString(),
+        subjectName: subjectName.trim() || normalizedType,
+        targetType: normalizedType,
+        primaryColor: parsedData.primaryColor || "Desconocido",
+        vibrationLevel: parsedData.vibrationLevel || "85%",
+        country: assignedCountry,
+        lang,
+      };
+      visitorStats.consultationsLog.unshift(consultation);
+      if (visitorStats.consultationsLog.length > 200) {
+        visitorStats.consultationsLog = visitorStats.consultationsLog.slice(0, 200);
+      }
+      saveVisitorStats(visitorStats);
+
       return res.json({
         success: true,
         data: parsedData,
@@ -1031,6 +1268,25 @@ Provide a deep, perceptive, detailed aura report in exact JSON format with this 
         proStore.freeScansByVisitor[visitorId] = updatedFreeUsed;
         saveProStore(proStore);
       }
+
+      const assignedCountry = detectCountry(req, req.body?.country, req.body?.timezone, lang);
+
+      const consultation: ConsultationRecord = {
+        id: "scan-" + Date.now(),
+        timestamp: new Date().toISOString(),
+        subjectName: subjectName.trim() || normalizedType,
+        targetType: normalizedType,
+        primaryColor: (fallback.primaryColor as string) || "Desconocido",
+        vibrationLevel: (fallback.vibrationLevel as string) || "85%",
+        country: assignedCountry,
+        lang,
+      };
+      visitorStats.consultationsLog.unshift(consultation);
+      if (visitorStats.consultationsLog.length > 200) {
+        visitorStats.consultationsLog = visitorStats.consultationsLog.slice(0, 200);
+      }
+      saveVisitorStats(visitorStats);
+
       return res.json({
         success: true,
         data: fallback,
