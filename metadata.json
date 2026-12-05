@@ -1,0 +1,6 @@
+{
+  "name": "Descubre tu aura",
+  "description": "Detector e interpretador de auras para personas, animales y reliquias familiares",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
