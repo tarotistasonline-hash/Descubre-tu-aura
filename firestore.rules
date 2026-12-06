@@ -1,0 +1,123 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable security helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'tarotistasonline@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidSiteStats(data) {
+      return data.keys().hasAll(['totalVisits', 'uniqueVisitors', 'countriesCount', 'updatedAt'])
+        && data.keys().hasOnly(['totalVisits', 'uniqueVisitors', 'countriesCount', 'updatedAt'])
+        && data.totalVisits is int
+        && data.totalVisits >= 1
+        && data.totalVisits <= 10000000
+        && data.uniqueVisitors is int
+        && data.uniqueVisitors >= 0
+        && data.uniqueVisitors <= 10000000
+        && data.countriesCount is map
+        && data.countriesCount.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
+    function isValidVisitLog(data) {
+      return data.keys().hasAll(['country', 'isNewVisitor', 'createdAt'])
+        && data.keys().hasOnly(['country', 'isNewVisitor', 'createdAt'])
+        && data.country is string
+        && data.country.size() >= 1
+        && data.country.size() <= 64
+        && data.isNewVisitor is bool
+        && data.createdAt == request.time;
+    }
+
+    function isValidConsultationLog(data) {
+      return data.keys().hasAll(['subjectName', 'targetType', 'primaryColor', 'vibrationLevel', 'country', 'lang', 'createdAt'])
+        && data.keys().hasOnly(['subjectName', 'targetType', 'primaryColor', 'vibrationLevel', 'country', 'lang', 'createdAt'])
+        && data.subjectName is string
+        && data.subjectName.size() >= 1
+        && data.subjectName.size() <= 80
+        && data.targetType in ['persona', 'animal', 'reliquia']
+        && data.primaryColor is string
+        && data.primaryColor.size() >= 1
+        && data.primaryColor.size() <= 60
+        && data.vibrationLevel is string
+        && data.vibrationLevel.size() >= 1
+        && data.vibrationLevel.size() <= 16
+        && data.country is string
+        && data.country.size() >= 1
+        && data.country.size() <= 64
+        && data.lang in ['es', 'en', 'pt', 'fr']
+        && data.createdAt == request.time;
+    }
+
+    // Aggregate public visit counter (no PII)
+    match /site_stats/{statId} {
+      allow get: if isValidId(statId) && statId == 'global';
+      allow list: if false;
+      allow create: if isValidId(statId)
+        && statId == 'global'
+        && isValidSiteStats(incoming())
+        && incoming().totalVisits <= 100000;
+      allow update: if isValidId(statId)
+        && statId == 'global'
+        && isValidSiteStats(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['totalVisits', 'uniqueVisitors', 'countriesCount', 'updatedAt'])
+        && (
+          isAdmin()
+          || (
+            incoming().totalVisits == existing().totalVisits + 1
+            && (incoming().uniqueVisitors == existing().uniqueVisitors || incoming().uniqueVisitors == existing().uniqueVisitors + 1)
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Anonymized visit logs (create on visit, readable only by verified admin)
+    match /visit_logs/{visitId} {
+      allow get: if isValidId(visitId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(visitId) && isValidVisitLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Aura consultation logs (create on scan, readable only by verified admin)
+    match /consultation_logs/{consultationId} {
+      allow get: if isValidId(consultationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(consultationId) && isValidConsultationLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Admin registry lookup
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

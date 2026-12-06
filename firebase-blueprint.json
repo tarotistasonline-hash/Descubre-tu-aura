@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "SiteStats": {
+      "title": "SiteStats",
+      "description": "Aggregate visitor counter and country counts without PII.",
+      "type": "object",
+      "properties": {
+        "totalVisits": {
+          "type": "integer",
+          "description": "Cumulative real visits count."
+        },
+        "uniqueVisitors": {
+          "type": "integer",
+          "description": "Count of distinct visitor identifiers."
+        },
+        "countriesCount": {
+          "type": "object",
+          "description": "Map of country names to visit counts."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": ["totalVisits", "uniqueVisitors", "countriesCount", "updatedAt"]
+    },
+    "VisitLog": {
+      "title": "VisitLog",
+      "description": "Anonymized visit log record for creator analytics.",
+      "type": "object",
+      "properties": {
+        "country": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Detected visitor country."
+        },
+        "isNewVisitor": {
+          "type": "boolean",
+          "description": "Whether this was a first-time visitor."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the visit occurred."
+        }
+      },
+      "required": ["country", "isNewVisitor", "createdAt"]
+    },
+    "ConsultationLog": {
+      "title": "ConsultationLog",
+      "description": "Summary of an aura scan consultation without storing photos or PII.",
+      "type": "object",
+      "properties": {
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Label or name entered for the scan."
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["persona", "animal", "reliquia"],
+          "maxLength": 16,
+          "description": "Type of subject scanned."
+        },
+        "primaryColor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Primary aura color detected."
+        },
+        "vibrationLevel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Vibration percentage string."
+        },
+        "country": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Detected country for the consultation."
+        },
+        "lang": {
+          "type": "string",
+          "enum": ["es", "en", "pt", "fr"],
+          "maxLength": 4,
+          "description": "Language of the scan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the scan."
+        }
+      },
+      "required": ["subjectName", "targetType", "primaryColor", "vibrationLevel", "country", "lang", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/site_stats/{statId}": {
+      "schema": { "$ref": "#/entities/SiteStats" },
+      "description": "Stores the global visit counter document at /site_stats/global."
+    },
+    "/visit_logs/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitLog" },
+      "description": "Stores anonymized recent visits for creator analytics."
+    },
+    "/consultation_logs/{consultationId}": {
+      "schema": { "$ref": "#/entities/ConsultationLog" },
+      "description": "Stores aura consultation summaries for creator analytics."
+    }
+  }
+}

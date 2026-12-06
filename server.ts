@@ -760,6 +760,7 @@ async function startServer() {
 
   // Real visitor counter endpoints with session management and live country detection
   app.get("/api/visitors", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.json({
       totalVisits: visitorStats.totalVisits,
       uniqueVisitors: visitorStats.seenIds.length,
@@ -768,9 +769,10 @@ async function startServer() {
   });
 
   app.post("/api/visitors/hit", (req, res) => {
-    const { visitorId, sessionId, isCreator, excludeVisit, country, timezone, lang } = req.body || {};
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    const { visitorId, sessionId, excludeVisit, country, timezone, lang } = req.body || {};
 
-    // Creator visits are only excluded if specifically requested (or if exclusion toggle is explicitly active)
+    // Creator visits are only excluded if specifically requested
     if (excludeVisit === true) {
       return res.json({
         totalVisits: visitorStats.totalVisits,
@@ -786,7 +788,7 @@ async function startServer() {
     const cleanVisitorId = typeof visitorId === "string" && visitorId.length > 0 ? visitorId.slice(0, 128) : "anon";
     const effectiveSessionId = typeof sessionId === "string" && sessionId.length > 0
       ? sessionId
-      : `session-${cleanVisitorId}-${Math.floor(now / (1000 * 60 * 15))}`; // 15 min window
+      : `session-${cleanVisitorId}-${Math.floor(now / (1000 * 60))}`;
 
     if (!visitorStats.seenSessions) visitorStats.seenSessions = {};
     if (!visitorStats.recentVisits) visitorStats.recentVisits = [];
@@ -802,7 +804,7 @@ async function startServer() {
     }
 
     const lastSeenTime = visitorStats.seenSessions[effectiveSessionId];
-    const isNewSession = !lastSeenTime || (now - lastSeenTime > 15 * 60 * 1000);
+    const isNewSession = !lastSeenTime || (now - lastSeenTime > 60 * 1000);
 
     if (isNewSession) {
       visitorStats.seenSessions[effectiveSessionId] = now;
@@ -840,13 +842,14 @@ async function startServer() {
       totalVisits: visitorStats.totalVisits,
       uniqueVisitors: visitorStats.seenIds.length,
       counted: false,
-      reason: "already_counted_in_session",
+      reason: "already_counted_recently",
       country: assignedCountry,
     });
   });
 
   // Creator live test hit to verify the counter in real time
   app.post("/api/visitors/test-hit", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     const { country, timezone, lang } = req.body || {};
     const assignedCountry = detectCountry(req, country, timezone, lang);
     const now = Date.now();
@@ -1055,6 +1058,7 @@ async function startServer() {
   });
 
   app.get("/api/creator/dashboard", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     if (!isCreatorAuthenticated(req)) {
       return res.status(401).json({ success: false, error: "Sesión de creador no autorizada." });
     }

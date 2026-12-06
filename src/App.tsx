@@ -22,6 +22,20 @@ import {
 import { generateAuraResonanceWav, AuraAmbientPlayer } from './utils/audioExport';
 import { generateShareableAuraCardBlob } from './utils/shareCard';
 import { TRANSLATIONS, LANGUAGE_OPTIONS, type AppLang } from './i18n/translations';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth, googleProvider, ADMIN_EMAIL } from './firebase';
+import {
+  detectClientCountry,
+  subscribeGlobalSiteStats,
+  fetchGlobalSiteStats,
+  recordVisitInFirestore,
+  recordTestHitInFirestore,
+  calibrateSiteStatsInFirestore,
+  recordConsultationInFirestore,
+  fetchAdminLogsFromFirestore,
+  isVerifiedFirebaseAdmin,
+  type SiteStatsData,
+} from './utils/firestoreStats';
 
 const FLAG_BY_COUNTRY: Record<string, string> = {
   Argentina: '🇦🇷',
@@ -140,6 +154,10 @@ export default function App() {
 
   // Visitor Counter state (excluding creator)
   const [visitorCount, setVisitorCount] = useState<number>(0);
+  const hasRegisteredVisitRef = useRef(false);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firestoreStats, setFirestoreStats] = useState<SiteStatsData | null>(null);
   const [isCreator, setIsCreator] = useState<boolean>(() => {
     try {
       return localStorage.getItem('auravision_is_creator') === 'true';
@@ -261,7 +279,13 @@ export default function App() {
 
   const [excludeCreatorVisits, setExcludeCreatorVisits] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('auravision_exclude_creator_visit') === 'true';
+      const explicit = localStorage.getItem('auravision_exclude_creator_visit');
+      if (explicit === 'false') return false;
+      if (explicit === 'true') return true;
+      return (
+        localStorage.getItem('auravision_is_creator') === 'true' ||
+        Boolean(localStorage.getItem('auravision_creator_token'))
+      );
     } catch {
       return false;
     }
@@ -376,24 +400,87 @@ export default function App() {
   );
 
   useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setFirebaseAuthReady(true);
+      if (user?.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        try {
+          if (localStorage.getItem('auravision_exclude_creator_visit') !== 'false') {
+            localStorage.setItem('auravision_exclude_creator_visit', 'true');
+            setExcludeCreatorVisits(true);
+          }
+        } catch {
+          // Ignore storage error
+        }
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseAuthReady) return;
     let active = true;
 
-    // Immediately fetch current total visits so counter renders without wait
-    fetch('/api/visitors')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    // Live real-time Firestore subscription for global visitor counter
+    let unsubscribeStats: (() => void) | null = null;
+    try {
+      unsubscribeStats = subscribeGlobalSiteStats((stats) => {
+        if (!active) return;
+        setFirestoreStats(stats);
+        setVisitorCount(stats.totalVisits);
+      });
+    } catch {
+      // Fallback to API polling if Firestore listener fails
+    }
+
+    const fetchLatestVisitorCount = async () => {
+      try {
+        const cloudStats = await fetchGlobalSiteStats().catch(() => null);
+        if (cloudStats && active) {
+          setFirestoreStats(cloudStats);
+          setVisitorCount(cloudStats.totalVisits);
+          return;
+        }
+        const res = await fetch('/api/visitors', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
         if (active && data && typeof data.totalVisits === 'number') {
           setVisitorCount(data.totalVisits);
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Silent network fallback
+      }
+    };
 
-    // Register visit hit with session and timezone
     const registerVisit = async () => {
+      if (hasRegisteredVisitRef.current) {
+        return;
+      }
+      hasRegisteredVisitRef.current = true;
+
       try {
         const visitorId = getOrCreateVisitorId();
         const sessionId = getOrCreateSessionId();
-        const excludeVisit = localStorage.getItem('auravision_exclude_creator_visit') === 'true';
+        const explicitExclude = localStorage.getItem('auravision_exclude_creator_visit');
+        const isCreatorDevice =
+          localStorage.getItem('auravision_is_creator') === 'true' ||
+          Boolean(localStorage.getItem('auravision_creator_token')) ||
+          isVerifiedFirebaseAdmin();
+        const shouldExclude = explicitExclude === 'true' || (explicitExclude !== 'false' && isCreatorDevice);
+
+        if (shouldExclude && !excludeCreatorVisits) {
+          setExcludeCreatorVisits(true);
+        }
+
+        const now = Date.now();
+        let lastRecordedTs = 0;
+        try {
+          lastRecordedTs = Number(sessionStorage.getItem('auravision_last_visit_ts') || '0');
+        } catch {
+          // Ignore storage error
+        }
+        const withinCooldown = now - lastRecordedTs < 60 * 1000;
+        const isNewVisitor = !localStorage.getItem('auravision_visitor_counted');
 
         let timezone = 'UTC';
         try {
@@ -402,34 +489,85 @@ export default function App() {
           // fallback
         }
 
-        const res = await fetch('/api/visitors/hit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            visitorId,
-            sessionId,
-            excludeVisit,
-            timezone,
-            lang,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (active && typeof data.totalVisits === 'number') {
-            setVisitorCount(data.totalVisits);
+        // Sync with Express server (keeps local fallback + returns baseline stats)
+        let baselineTotal = 12;
+        let baselineUnique = 3;
+        let baselineCountries: Record<string, number> = {};
+        try {
+          const res = await fetch('/api/visitors/hit', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              visitorId,
+              sessionId,
+              excludeVisit: shouldExclude || withinCooldown,
+              timezone,
+              lang,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (typeof data.totalVisits === 'number') {
+              baselineTotal = data.totalVisits;
+              if (active) setVisitorCount((prev) => Math.max(prev, data.totalVisits));
+            }
+            if (typeof data.uniqueVisitors === 'number') {
+              baselineUnique = data.uniqueVisitors;
+            }
+            if (data.countriesCount && typeof data.countriesCount === 'object') {
+              baselineCountries = data.countriesCount;
+            }
+          }
+        } catch {
+          // Proceed with Firestore
+        }
+
+        // Persist permanently in Firebase Firestore
+        const detectedCountry = detectClientCountry(lang);
+        const cloudResult = await recordVisitInFirestore({
+          excludeVisit: shouldExclude || withinCooldown,
+          isNewVisitor,
+          country: detectedCountry,
+          baselineTotalVisits: baselineTotal,
+          baselineUniqueVisitors: baselineUnique,
+          baselineCountries,
+        }).catch(() => null);
+
+        if (!shouldExclude && !withinCooldown) {
+          try {
+            sessionStorage.setItem('auravision_last_visit_ts', String(now));
+            localStorage.setItem('auravision_visitor_counted', '1');
+          } catch {
+            // Ignore storage error
           }
         }
+
+        if (cloudResult && active) {
+          setFirestoreStats(cloudResult);
+          setVisitorCount(cloudResult.totalVisits);
+        }
       } catch {
-        // Silent network fallback
+        await fetchLatestVisitorCount();
       }
     };
 
-    registerVisit();
-    refreshProStatus();
+    void registerVisit();
+    void refreshProStatus();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchLatestVisitorCount();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       active = false;
+      if (unsubscribeStats) unsubscribeStats();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [getOrCreateVisitorId, getOrCreateSessionId, refreshProStatus, lang]);
+  }, [firebaseAuthReady, getOrCreateVisitorId, getOrCreateSessionId, refreshProStatus, lang, excludeCreatorVisits]);
 
   const stopAnyVoicePlayback = useCallback(() => {
     if (activeAudioRef.current) {
@@ -825,34 +963,90 @@ export default function App() {
     async (tokenToUse: string) => {
       if (!tokenToUse) return;
       try {
-        const res = await fetch('/api/creator/dashboard', {
-          headers: { 'x-creator-token': tokenToUse },
-        });
+        const [res, cloudStats, adminLogs] = await Promise.all([
+          fetch('/api/creator/dashboard', {
+            cache: 'no-store',
+            headers: { 'x-creator-token': tokenToUse },
+          }),
+          fetchGlobalSiteStats().catch(() => null),
+          fetchAdminLogsFromFirestore().catch(() => null),
+        ]);
+
         if (res.ok) {
           const data = await res.json();
+          const serverStats = data.visitorStats || {
+            totalVisits: visitorCount,
+            uniqueVisitors: 1,
+            countriesCount: {},
+            consultationsLog: [],
+            recentVisits: [],
+          };
+
+          const mergedTotal = cloudStats ? cloudStats.totalVisits : serverStats.totalVisits;
+          const mergedUnique = cloudStats ? cloudStats.uniqueVisitors : serverStats.uniqueVisitors;
+          const mergedCountries =
+            cloudStats && Object.keys(cloudStats.countriesCount || {}).length > 0
+              ? cloudStats.countriesCount
+              : serverStats.countriesCount;
+          const mergedRecentVisits =
+            adminLogs && adminLogs.recentVisits.length > 0
+              ? adminLogs.recentVisits
+              : serverStats.recentVisits || [];
+          const mergedConsultations =
+            adminLogs && adminLogs.consultationsLog.length > 0
+              ? adminLogs.consultationsLog
+              : serverStats.consultationsLog || [];
+
           setCreatorDashboard({
             masterCodes: data.masterCodes,
             activationCodes: data.activationCodes || [],
             paymentClaims: data.paymentClaims || [],
-            visitorStats: data.visitorStats,
+            visitorStats: {
+              totalVisits: mergedTotal,
+              uniqueVisitors: mergedUnique,
+              countriesCount: mergedCountries,
+              consultationsLog: mergedConsultations,
+              recentVisits: mergedRecentVisits,
+            },
             stats: data.stats || { unlockedCount: 0, totalClaims: 0 },
           });
-          if (typeof data.visitorStats?.totalVisits === 'number') {
-            setVisitorCount(data.visitorStats.totalVisits);
+          if (typeof mergedTotal === 'number') {
+            setVisitorCount(mergedTotal);
           }
         }
       } catch {
         // Ignore network error
       }
     },
-    []
+    [visitorCount]
   );
 
   const openCreatorPanel = () => {
     setCreatorError(null);
     setShowCreatorModal(true);
     if (creatorToken) {
-      loadCreatorDashboard(creatorToken);
+      void loadCreatorDashboard(creatorToken);
+    }
+  };
+
+  const handleCreatorGoogleSync = async () => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      if (result.user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+        await signOut(auth);
+        showToast(`Inicia sesión con la cuenta del creador (${ADMIN_EMAIL}).`, 'error');
+        return;
+      }
+      if (localStorage.getItem('auravision_exclude_creator_visit') !== 'false') {
+        setExcludeCreatorVisits(true);
+        localStorage.setItem('auravision_exclude_creator_visit', 'true');
+      }
+      if (creatorToken) {
+        await loadCreatorDashboard(creatorToken);
+      }
+      showToast('Sincronización en la nube con Firebase activada.');
+    } catch {
+      showToast('No se pudo conectar con Google.', 'error');
     }
   };
 
@@ -862,29 +1056,40 @@ export default function App() {
       try {
         timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       } catch {}
-      const res = await fetch('/api/visitors/test-hit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ timezone, lang }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setVisitorCount(data.totalVisits);
-        if (creatorDashboard) {
-          setCreatorDashboard({
-            ...creatorDashboard,
-            visitorStats: {
-              ...creatorDashboard.visitorStats,
-              totalVisits: data.totalVisits,
-              uniqueVisitors: data.uniqueVisitors,
-              countriesCount: data.countriesCount,
-              recentVisits: data.recentVisits,
-              consultationsLog: creatorDashboard.visitorStats?.consultationsLog || [],
-            },
-          });
-        }
-        showToast('¡Visita de prueba registrada con éxito! (+1)');
+      const clientCountry = detectClientCountry(lang);
+      const [res, cloudStats] = await Promise.all([
+        fetch('/api/visitors/test-hit', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ timezone, lang }),
+        }),
+        recordTestHitInFirestore(clientCountry).catch(() => null),
+      ]);
+
+      const data = res.ok ? await res.json() : null;
+      const nextTotal = cloudStats?.totalVisits ?? data?.totalVisits ?? visitorCount + 1;
+      const nextUnique = cloudStats?.uniqueVisitors ?? data?.uniqueVisitors ?? 1;
+      const nextCountries = cloudStats?.countriesCount ?? data?.countriesCount ?? {};
+
+      setVisitorCount(nextTotal);
+      if (creatorDashboard) {
+        setCreatorDashboard({
+          ...creatorDashboard,
+          visitorStats: {
+            ...creatorDashboard.visitorStats,
+            totalVisits: nextTotal,
+            uniqueVisitors: nextUnique,
+            countriesCount: nextCountries,
+            recentVisits: data?.recentVisits || creatorDashboard.visitorStats?.recentVisits || [],
+            consultationsLog: creatorDashboard.visitorStats?.consultationsLog || [],
+          },
+        });
       }
+      if (creatorToken) {
+        void loadCreatorDashboard(creatorToken);
+      }
+      showToast('¡Visita de prueba registrada en Firebase! (+1)');
     } catch {
       showToast('No se pudo registrar la visita de prueba', 'error');
     }
@@ -907,21 +1112,33 @@ export default function App() {
         },
         body: JSON.stringify({ newCount: val }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setVisitorCount(data.totalVisits);
+
+      let cloudUpdated = false;
+      if (isVerifiedFirebaseAdmin()) {
+        await calibrateSiteStatsInFirestore(val);
+        cloudUpdated = true;
+      }
+
+      if (res.ok || cloudUpdated) {
+        const data = res.ok ? await res.json() : { totalVisits: val };
+        const finalCount = cloudUpdated ? val : data.totalVisits;
+        setVisitorCount(finalCount);
         if (creatorDashboard?.visitorStats) {
           setCreatorDashboard({
             ...creatorDashboard,
             visitorStats: {
               ...creatorDashboard.visitorStats,
-              totalVisits: data.totalVisits,
+              totalVisits: finalCount,
             },
           });
         }
         setShowCalibrateModal(false);
         setCalibrateValue('');
-        showToast(`Contador base calibrado a ${data.totalVisits} visitas.`);
+        if (cloudUpdated) {
+          showToast(`Contador calibrado permanentemente en la nube a ${finalCount} visitas.`);
+        } else {
+          showToast(`Contador calibrado a ${finalCount} visitas. Conecta Google arriba para fijarlo en la nube.`);
+        }
       }
     } catch {
       showToast('No se pudo calibrar el contador', 'error');
@@ -954,6 +1171,10 @@ export default function App() {
       try {
         localStorage.setItem('auravision_creator_token', data.creatorToken);
         localStorage.setItem('auravision_is_creator', 'true');
+        if (localStorage.getItem('auravision_exclude_creator_visit') !== 'false') {
+          localStorage.setItem('auravision_exclude_creator_visit', 'true');
+          setExcludeCreatorVisits(true);
+        }
       } catch {
         // Ignore storage error
       }
@@ -1207,6 +1428,15 @@ export default function App() {
           imageUrl: selectedImage,
           ...resultData.data,
         };
+
+        void recordConsultationInFirestore({
+          subjectName: newRecord.subjectName,
+          targetType,
+          primaryColor: newRecord.primaryColor || 'Violeta',
+          vibrationLevel: newRecord.vibrationLevel || '85%',
+          country: detectClientCountry(lang),
+          lang,
+        }).catch(() => {});
 
         setTimeout(() => {
           setCurrentResult(newRecord);
@@ -2778,24 +3008,53 @@ export default function App() {
                 {/* Subtab 1: Visits & Countries */}
                 {creatorSubTab === 'visits' && (
                   <div className="space-y-4">
+                    {/* Cloud Sync Status Banner */}
+                    {firebaseUser?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && firebaseUser.emailVerified ? (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300">
+                        <span className="font-medium truncate">
+                          Firebase conectado ({firebaseUser.email})
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-[10px] font-bold shrink-0">
+                          En la nube
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200">
+                        <span className="font-medium">
+                          Conecta tu cuenta Google para ver el historial guardado en Firebase:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCreatorGoogleSync}
+                          className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold transition-colors shrink-0"
+                        >
+                          Conectar Google
+                        </button>
+                      </div>
+                    )}
+
                     {/* 4 Metric Cards */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
                         <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">Total Visitas</span>
                         <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {creatorDashboard?.visitorStats?.totalVisits ?? visitorCount}
+                          {firestoreStats?.totalVisits ?? creatorDashboard?.visitorStats?.totalVisits ?? visitorCount}
                         </strong>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
                         <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">{t.creatorModal.uniqueVisitorsLabel}</span>
                         <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-purple-600 dark:text-purple-400">
-                          {creatorDashboard?.visitorStats?.uniqueVisitors ?? 1}
+                          {firestoreStats?.uniqueVisitors ?? creatorDashboard?.visitorStats?.uniqueVisitors ?? 1}
                         </strong>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
                         <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block tracking-wider">{t.creatorModal.activeCountriesLabel}</span>
                         <strong className="text-xl sm:text-2xl font-mono-num font-extrabold text-amber-600 dark:text-amber-400">
-                          {creatorDashboard?.visitorStats?.countriesCount ? Object.keys(creatorDashboard.visitorStats.countriesCount).length : 0}
+                          {Object.keys(
+                            firestoreStats?.countriesCount && Object.keys(firestoreStats.countriesCount).length > 0
+                              ? firestoreStats.countriesCount
+                              : creatorDashboard?.visitorStats?.countriesCount || {}
+                          ).length}
                         </strong>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
@@ -2893,7 +3152,10 @@ export default function App() {
                       </div>
                       <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
                         {(() => {
-                          const countries = creatorDashboard?.visitorStats?.countriesCount || {};
+                          const countries =
+                            firestoreStats?.countriesCount && Object.keys(firestoreStats.countriesCount).length > 0
+                              ? firestoreStats.countriesCount
+                              : creatorDashboard?.visitorStats?.countriesCount || {};
                           const entries = Object.entries(countries).sort((a, b) => b[1] - a[1]);
                           const maxCount = entries.length > 0 ? entries[0][1] : 1;
                           const totalCountryHits = entries.reduce((acc, curr) => acc + curr[1], 0) || 1;
