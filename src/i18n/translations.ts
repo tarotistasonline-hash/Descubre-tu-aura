@@ -45,7 +45,6 @@ export interface TranslationPack {
     nameLabel: string;
     namePlaceholder: string;
     step2Title: string;
-    presetsTab: string;
     uploadTab: string;
     cameraTab: string;
     takePhoto: string;
@@ -53,12 +52,6 @@ export interface TranslationPack {
     uploadPrompt: string;
     uploadHint: string;
     previewAlt: string;
-    preset1Name: string;
-    preset1Desc: string;
-    preset2Name: string;
-    preset2Desc: string;
-    preset3Name: string;
-    preset3Desc: string;
     creatorModeBadge: string;
     fullAccessBadge: string;
     freeRemainingSingular: string;
@@ -302,7 +295,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       nameLabel: 'Nombre o descripción (opcional)',
       namePlaceholder: 'Ej. María / Mi mascota / Recuerdo familiar',
       step2Title: '2. Captura o sube una imagen',
-      presetsTab: 'Ejemplos',
       uploadTab: 'Galería',
       cameraTab: 'Cámara',
       takePhoto: 'Tomar Foto',
@@ -310,12 +302,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       uploadPrompt: 'Toca para elegir una foto de tu galería',
       uploadHint: 'PNG, JPG o WEBP hasta 20MB',
       previewAlt: 'Vista previa seleccionada',
-      preset1Name: 'Sofía - Meditación',
-      preset1Desc: 'Retrato sereno al atardecer',
-      preset2Name: 'Carlita',
-      preset2Desc: 'Gatita perceptiva y dulce',
-      preset3Name: 'Reliquia Familiar',
-      preset3Desc: 'Recuerdo con memoria afectiva',
       creatorModeBadge: 'Modo Creador · Acceso Ilimitado',
       fullAccessBadge: 'Acceso Completo Activo',
       freeRemainingSingular: '1 lectura gratuita restante',
@@ -607,7 +593,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       nameLabel: 'Name or description (optional)',
       namePlaceholder: 'E.g. Mary / My pet / Family keepsake',
       step2Title: '2. Capture or upload an image',
-      presetsTab: 'Samples',
       uploadTab: 'Gallery',
       cameraTab: 'Camera',
       takePhoto: 'Take Photo',
@@ -615,12 +600,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       uploadPrompt: 'Tap to choose a photo from your gallery',
       uploadHint: 'PNG, JPG, or WEBP up to 20MB',
       previewAlt: 'Selected preview',
-      preset1Name: 'Sophia - Meditation',
-      preset1Desc: 'Serene sunset portrait',
-      preset2Name: 'Carlita',
-      preset2Desc: 'Sweet, perceptive little cat',
-      preset3Name: 'Family Heirloom',
-      preset3Desc: 'Keepsake filled with memory',
       creatorModeBadge: 'Creator Mode · Unlimited Access',
       fullAccessBadge: 'Full Access Active',
       freeRemainingSingular: '1 free reading remaining',
@@ -912,7 +891,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       nameLabel: 'Nome ou descrição (opcional)',
       namePlaceholder: 'Ex. Maria / Meu pet / Lembrança de família',
       step2Title: '2. Capture ou envie uma imagem',
-      presetsTab: 'Exemplos',
       uploadTab: 'Galeria',
       cameraTab: 'Câmera',
       takePhoto: 'Tirar Foto',
@@ -920,12 +898,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       uploadPrompt: 'Toque para escolher uma foto da galeria',
       uploadHint: 'PNG, JPG ou WEBP até 20MB',
       previewAlt: 'Prévia selecionada',
-      preset1Name: 'Sofia - Meditação',
-      preset1Desc: 'Retrato sereno ao entardecer',
-      preset2Name: 'Carlita',
-      preset2Desc: 'Gatinha perceptiva e doce',
-      preset3Name: 'Relíquia Familiar',
-      preset3Desc: 'Lembrança com memória afetiva',
       creatorModeBadge: 'Modo Criador · Acesso Ilimitado',
       fullAccessBadge: 'Acesso Completo Ativo',
       freeRemainingSingular: '1 leitura gratuita restante',
@@ -1217,7 +1189,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       nameLabel: 'Nom ou description (optionnel)',
       namePlaceholder: 'Ex. Marie / Mon animal / Souvenir familial',
       step2Title: '2. Capturez ou importez une image',
-      presetsTab: 'Exemples',
       uploadTab: 'Galerie',
       cameraTab: 'Caméra',
       takePhoto: 'Prendre Photo',
@@ -1225,12 +1196,6 @@ export const TRANSLATIONS: Record<AppLang, TranslationPack> = {
       uploadPrompt: 'Touchez pour choisir une photo dans votre galerie',
       uploadHint: 'PNG, JPG ou WEBP jusqu’à 20 Mo',
       previewAlt: 'Aperçu sélectionné',
-      preset1Name: 'Sophie - Méditation',
-      preset1Desc: 'Portrait serein au crépuscule',
-      preset2Name: 'Carlita',
-      preset2Desc: 'Petite chatte douce et perceptive',
-      preset3Name: 'Relique Familiale',
-      preset3Desc: 'Souvenir chargé de mémoire',
       creatorModeBadge: 'Mode Créateur · Accès Illimité',
       fullAccessBadge: 'Accès Complet Actif',
       freeRemainingSingular: '1 lecture gratuite restante',

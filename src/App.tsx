@@ -75,23 +75,6 @@ interface AuraResult {
   intention?: string;
 }
 
-const SAMPLE_PRESETS = [
-  {
-    id: 'sample-1',
-    type: 'persona' as const,
-    url: '/src/assets/images/sample_person_aura_1796495919696.jpg',
-  },
-  {
-    id: 'sample-2',
-    type: 'animal' as const,
-    url: '/assets/aistudio/Screenshot_20261205_162810_Photos_aabda8a9.jpg',
-  },
-  {
-    id: 'sample-3',
-    type: 'reliquia' as const,
-    url: '/assets/aistudio/Screenshot_20261205_162852_Photos_f1367919.jpg',
-  },
-];
 
 function pickNeutralMaleVoiceForLang(voices: SpeechSynthesisVoice[], lang: AppLang): SpeechSynthesisVoice | undefined {
   const maleHints = [
@@ -149,17 +132,11 @@ export default function App() {
   });
   const t = TRANSLATIONS[lang];
 
-  const localizedPresets = [
-    { ...SAMPLE_PRESETS[0], name: t.scanner.preset1Name, description: t.scanner.preset1Desc },
-    { ...SAMPLE_PRESETS[1], name: t.scanner.preset2Name, description: t.scanner.preset2Desc },
-    { ...SAMPLE_PRESETS[2], name: t.scanner.preset3Name, description: t.scanner.preset3Desc },
-  ];
-
   const [activeTab, setActiveTab] = useState<'scanner' | 'history' | 'guide' | 'compatibility'>('scanner');
   const [darkMode, setDarkMode] = useState(true);
   const [targetType, setTargetType] = useState<'persona' | 'animal' | 'reliquia'>('persona');
   const [subjectName, setSubjectName] = useState('');
-  const [inputMode, setInputMode] = useState<'camera' | 'upload' | 'preset'>('preset');
+  const [inputMode, setInputMode] = useState<'camera' | 'upload'>('upload');
 
   // Visitor Counter state (excluding creator)
   const [visitorCount, setVisitorCount] = useState<number>(0);
@@ -177,8 +154,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Selected image for analysis
-  const [selectedImage, setSelectedImage] = useState<string>(SAMPLE_PRESETS[0].url);
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(SAMPLE_PRESETS[0].id);
+  const [selectedImage, setSelectedImage] = useState<string>('');
 
   // Analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -1114,9 +1090,8 @@ export default function App() {
       if (resetFields) {
         setTargetType('persona');
         setSubjectName('');
-        setInputMode('preset');
-        setSelectedImage(SAMPLE_PRESETS[0].url);
-        setSelectedPresetId(SAMPLE_PRESETS[0].id);
+        setInputMode('upload');
+        setSelectedImage('');
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -1133,7 +1108,6 @@ export default function App() {
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg');
-        setSelectedPresetId('');
         setSelectedImage(dataUrl);
         stopCamera();
         setInputMode('upload');
@@ -1147,7 +1121,6 @@ export default function App() {
       const reader = new FileReader();
       reader.onload = (event) => {
         if (event.target?.result) {
-          setSelectedPresetId('');
           setSelectedImage(event.target.result as string);
         }
       };
@@ -1158,19 +1131,6 @@ export default function App() {
 
   const handleSelectTargetType = (nextType: 'persona' | 'animal' | 'reliquia') => {
     setTargetType(nextType);
-    if (inputMode === 'preset') {
-      const matchingPreset = SAMPLE_PRESETS.find((p) => p.type === nextType);
-      if (matchingPreset) {
-        setSelectedPresetId(matchingPreset.id);
-        setSelectedImage(matchingPreset.url);
-      }
-    }
-  };
-
-  const handleSelectPreset = (preset: (typeof localizedPresets)[0]) => {
-    setSelectedPresetId(preset.id);
-    setSelectedImage(preset.url);
-    setTargetType(preset.type);
   };
 
   const handleAnalyzeAura = async () => {
@@ -1871,35 +1831,12 @@ export default function App() {
                     <h2 className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                       {t.scanner.step2Title}
                     </h2>
-                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          stopCamera();
-                          setInputMode('preset');
-                          if (!selectedPresetId) {
-                            const matchingPreset = SAMPLE_PRESETS.find((p) => p.type === targetType) || SAMPLE_PRESETS[0];
-                            setSelectedPresetId(matchingPreset.id);
-                            setSelectedImage(matchingPreset.url);
-                          }
-                        }}
-                        className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                          inputMode === 'preset'
-                            ? 'bg-white dark:bg-purple-600 text-slate-900 dark:text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {t.scanner.presetsTab}
-                      </button>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => {
                           stopCamera();
                           setInputMode('upload');
-                          if (selectedPresetId) {
-                            setSelectedPresetId('');
-                            setSelectedImage('');
-                          }
                         }}
                         className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                           inputMode === 'upload'
@@ -1912,9 +1849,6 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (selectedPresetId) {
-                            setSelectedPresetId('');
-                          }
                           startCamera();
                         }}
                         className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1 whitespace-nowrap ${
@@ -1946,7 +1880,10 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={stopCamera}
+                          onClick={() => {
+                            stopCamera();
+                            setInputMode('upload');
+                          }}
                           className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                         >
                           {t.scanner.cancel}
@@ -1981,7 +1918,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      {selectedImage && !selectedPresetId && (
+                      {selectedImage && (
                         <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 w-28 h-28 mx-auto shadow">
                           <img src={selectedImage} alt={t.scanner.previewAlt} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                           <button
@@ -1994,38 +1931,6 @@ export default function App() {
                           </button>
                         </div>
                       )}
-                    </div>
-                  )}
-
-                  {/* Preset Samples View */}
-                  {inputMode === 'preset' && !cameraActive && (
-                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                      {localizedPresets.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => handleSelectPreset(preset)}
-                          className={`text-left rounded-xl overflow-hidden border transition-all ${
-                            selectedPresetId === preset.id
-                              ? 'border-purple-500 ring-2 ring-purple-500/25 bg-purple-50/50 dark:bg-purple-950/25'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
-                          }`}
-                        >
-                          <div className="aspect-square relative bg-slate-200 dark:bg-slate-800">
-                            <img src={preset.url} alt={preset.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                            {selectedPresetId === preset.id && (
-                              <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center shadow text-[10px]">
-                                <CheckCircle className="w-3.5 h-3.5" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="p-2">
-                            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 block truncate">
-                              {preset.name}
-                            </span>
-                          </div>
-                        </button>
-                      ))}
                     </div>
                   )}
                 </div>
